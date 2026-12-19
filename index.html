@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#09090d">
+<title>Aura</title>
+<!--
+  Aura phone remote. Open it in the Bluefy browser on iPhone (Safari has no Bluetooth).
+  1. It first looks for Aura on your PC over Wi-Fi and, if found, sends commands there.
+  2. If the PC can't be reached, it talks to the Govee strips over Bluetooth itself.
+-->
+<style>
+  :root { --c: #ff0080; --c-rgb: 255, 0, 128; --glow: 1;
+          --bg: #09090d; --card: rgba(255,255,255,0.04); --line: rgba(255,255,255,0.08);
+          --text: #f2f2f7; --muted: #9a9aaa; --faint: #626272; }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body { background: var(--bg); color: var(--text); min-height: 100%;
+               font: 15px/1.4 -apple-system, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+  body { padding: calc(env(safe-area-inset-top) + 14px) 18px calc(env(safe-area-inset-bottom) + 24px);
+         user-select: none; -webkit-user-select: none; }
+  .glow { position: fixed; inset: -30% -30% auto; height: 80vh; pointer-events: none; z-index: -1;
+          background: radial-gradient(circle at 50% 40%, rgba(var(--c-rgb), calc(0.35 * var(--glow))), transparent 65%);
+          transition: background .5s, opacity .5s; }
+
+  header { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+  .logo { width: 12px; height: 12px; border-radius: 50%; background: var(--c);
+          box-shadow: 0 0 calc(14px * var(--glow)) rgba(var(--c-rgb), .9); }
+  h1 { font-size: 17px; letter-spacing: .24em; font-weight: 600; flex: 1; }
+  .iconbtn { width: 40px; height: 40px; border-radius: 12px; border: 1px solid var(--line);
+             background: var(--card); color: var(--muted); display: grid; place-items: center; }
+
+  .status { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 16px;
+            background: var(--card); border: 1px solid var(--line); margin-bottom: 16px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--faint); flex: none; }
+  .status.pc .dot { background: #3ddc84; } .status.ble .dot { background: #4aa3ff; }
+  .status.busy .dot { animation: blink 1s infinite; } @keyframes blink { 50% { opacity: .25; } }
+  .status b { font-weight: 600; } .status span { color: var(--muted); font-size: 13px; }
+  .status .grow { flex: 1; min-width: 0; }
+
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 22px; padding: 18px; margin-bottom: 14px; }
+  .wheel-wrap { position: relative; width: min(78vw, 300px); aspect-ratio: 1; margin: 4px auto 18px; }
+  canvas { width: 100%; height: 100%; border-radius: 50%; touch-action: none; display: block;
+           box-shadow: 0 0 0 1px rgba(255,255,255,.08), 0 18px 50px -10px rgba(0,0,0,.7); }
+  .thumb { position: absolute; width: 28px; height: 28px; border-radius: 50%; border: 3px solid #fff;
+           background: var(--c); transform: translate(-50%,-50%); pointer-events: none;
+           box-shadow: 0 2px 10px rgba(0,0,0,.5); }
+  .swatches { display: grid; grid-template-columns: repeat(8, 1fr); gap: 9px; }
+  .swatch { aspect-ratio: 1; border-radius: 50%; border: 0; box-shadow: inset 0 0 0 1px rgba(255,255,255,.15); }
+  .swatch.on { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px #fff; }
+
+  .row { display: flex; align-items: center; gap: 14px; }
+  .power { width: 58px; height: 58px; border-radius: 18px; border: 1px solid var(--line); background: rgba(255,255,255,.06);
+           color: var(--muted); display: grid; place-items: center; flex: none; transition: .2s; }
+  .power.on { background: var(--c); color: #fff; border-color: transparent;
+              box-shadow: 0 0 24px rgba(var(--c-rgb), .55); }
+  .slider { flex: 1; }
+  .slider label { display: flex; justify-content: space-between; color: var(--muted); font-size: 13px; margin-bottom: 8px; }
+  input[type=range] { width: 100%; -webkit-appearance: none; appearance: none; height: 8px; border-radius: 4px;
+                      background: linear-gradient(90deg, #222, var(--c)); outline: none; }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 26px; height: 26px; border-radius: 50%;
+                      background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,.5); }
+
+  .eyebrow { font-size: 11px; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); font-weight: 600; margin-bottom: 10px; }
+  .strips { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+  .strip { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; }
+  .strip span { color: var(--muted); font-size: 13px; text-align: right; }
+  .btn { width: 100%; height: 46px; border-radius: 14px; border: 0; font: 600 15px -apple-system, system-ui;
+         background: rgba(255,255,255,.1); color: var(--text); }
+  .btn.primary { background: var(--c); color: #fff; }
+  .hint { color: var(--faint); font-size: 12.5px; margin-top: 10px; }
+
+  dialog { margin: auto; width: min(92vw, 420px); border: 1px solid var(--line); border-radius: 22px;
+           background: #15151c; color: var(--text); padding: 20px; }
+  dialog::backdrop { background: rgba(0,0,0,.6); }
+  dialog h2 { font-size: 17px; margin-bottom: 14px; }
+  .field { margin-bottom: 14px; } .field label { display: block; color: var(--muted); font-size: 13px; margin-bottom: 6px; }
+  .field input, .field select { width: 100%; height: 44px; border-radius: 12px; border: 1px solid var(--line);
+         background: rgba(0,0,0,.3); color: var(--text); font: 15px -apple-system, system-ui; padding: 0 12px; }
+  .field small { display: block; color: var(--faint); font-size: 12px; margin-top: 6px; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div class="glow"></div>
+
+<header>
+  <div class="logo"></div>
+  <h1>AURA</h1>
+  <button class="iconbtn" id="settingsBtn" aria-label="Settings">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+  </button>
+</header>
+
+<div class="status busy" id="status">
+  <div class="dot"></div>
+  <div class="grow"><b id="statusTitle">Looking for Aura on your PC…</b><br><span id="statusText"></span></div>
+</div>
+
+<div class="card">
+  <div class="wheel-wrap" id="wheelWrap">
+    <canvas id="wheel" width="600" height="600"></canvas>
+    <div class="thumb" id="thumb"></div>
+  </div>
+  <div class="swatches" id="swatches"></div>
+</div>
+
+<div class="card">
+  <div class="row">
+    <button class="power on" id="power" aria-label="Lights on or off">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 3v9"/><path d="M6.3 7.3a8 8 0 1 0 11.4 0"/></svg>
+    </button>
+    <div class="slider">
+      <label><span>Brightness</span><span id="briVal">100%</span></label>
+      <input type="range" id="bri" min="1" max="100" value="100">
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="eyebrow">Strips</div>
+  <div class="strips" id="strips"></div>
+  <button class="btn primary" id="connectBtn">Connect strips over Bluetooth</button>
+  <p class="hint" id="stripHint"></p>
+</div>
+
+<dialog id="settings">
+  <h2>Settings</h2>
+  <div class="field">
+    <label for="pcHost">Your PC's name or IP address</label>
+    <input id="pcHost" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="e.g. MyPC.local or 192.168.1.20">
+    <small>Find it on the PC in Settings → System → About (Device name), then add “.local”. Or use the PC's IP address.</small>
+  </div>
+  <div class="field">
+    <label for="mode">Colour command (Bluetooth)</label>
+    <select id="mode"></select>
+    <small>Same choices as the gear icon in Aura on your PC. Segmented suits most H617x strips.</small>
+  </div>
+  <div class="field">
+    <label for="scale">Brightness range (Bluetooth)</label>
+    <select id="scale"><option>0-100</option><option>0-255</option></select>
+  </div>
+  <button class="btn primary" id="saveSettings">Done</button>
+</dialog>
+
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const PORT = 47824;
+
+// ---------------------------------------------------------------- settings
+const store = {
+  get: (k, d) => { try { const v = localStorage.getItem("aura." + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+  set: (k, v) => localStorage.setItem("aura." + k, JSON.stringify(v)),
+};
+const PRESETS = [["Red","#ff0000"],["Orange","#ff6a00"],["Amber","#ffb000"],["Yellow","#ffff00"],
+  ["Lime","#80ff00"],["Green","#00ff00"],["Mint","#00ff80"],["Cyan","#00ffff"],
+  ["Sky","#0080ff"],["Blue","#0000ff"],["Purple","#8000ff"],["Violet","#c000ff"],
+  ["Magenta","#ff00ff"],["Pink","#ff0080"],["Warm white","#ffd6a0"],["White","#ffffff"]];
+const MODES = { "Auto (try all)": null, "Classic (05 02)": "02", "Newer (05 0D)": "0D",
+                "Segmented (05 15 01)": "1501", "Segmented alt (05 0B)": "0B" };
+
+let state = { colour: store.get("colour", "#ff0080"), power: store.get("power", true),
+              brightness: store.get("brightness", 100) };
+
+// ---------------------------------------------------------------- Govee packets (same as govee_core.py)
+function packet(...payload) {
+  const d = payload.slice(0, 19); while (d.length < 19) d.push(0);
+  d.push(d.reduce((a, b) => a ^ b, 0) & 0xff);
+  return new Uint8Array(d);
+}
+const powerPacket = on => packet(0x33, 0x01, on ? 1 : 0);
+const brightnessPacket = (pct, scale) =>
+  packet(0x33, 0x04, scale === "0-255" ? Math.round(Math.max(1, pct) * 255 / 100) : Math.max(1, Math.min(100, pct)));
+function colourPackets(r, g, b, mode) {
+  const v = {
+    "02": packet(0x33, 0x05, 0x02, r, g, b, 0x00, 0xff, 0xae, 0x54),
+    "0D": packet(0x33, 0x05, 0x0d, r, g, b),
+    "1501": packet(0x33, 0x05, 0x15, 0x01, r, g, b, 0, 0, 0, 0, 0, 0xff, 0xff),
+    "0B": packet(0x33, 0x05, 0x0b, r, g, b, 0xff, 0x7f),
+  };
+  return mode ? [v[mode]] : Object.values(v);
+}
+const KEEP_ALIVE = packet(0xaa, 0x01);
+const hexToRgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+
+// ---------------------------------------------------------------- route 1: Aura on the PC (Wi-Fi)
+// iPhone browsers often block an https page from reaching a plain-http PC,
+// so three ways are tried and the first that works is used.
+const pc = {
+  via: null,          // "ws" | "fetch" | "img" | null
+  ws: null,
+  host() { return store.get("host", "").trim().replace(/^https?:\/\//, "").replace(/\/.*$/, ""); },
+  base(scheme = "http") { return `${scheme}://${this.host()}:${PORT}`; },
+
+  tryWs() {
+    return new Promise((res, rej) => {
+      let ws; try { ws = new WebSocket(this.base("ws") + "/ws"); } catch (e) { return rej(e); }
+      const t = setTimeout(() => { ws.close(); rej(); }, 2500);
+      ws.onmessage = ev => {
+        clearTimeout(t);
+        const s = JSON.parse(ev.data);
+        if (s.app !== "aura") return rej();
+        this.ws = ws;
+        ws.onmessage = e2 => pcState(JSON.parse(e2.data));
+        ws.onclose = () => { if (this.via === "ws") lost(); };
+        res(["ws", s]);
+      };
+      ws.onerror = () => { clearTimeout(t); rej(); };
+    });
+  },
+  async tryFetch() {
+    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 2500);
+    try {
+      const r = await fetch(this.base() + "/state", { signal: ctl.signal, cache: "no-store", targetAddressSpace: "local" });
+      const s = await r.json();
+      if (s.app !== "aura") throw 0;
+      return ["fetch", s];
+    } finally { clearTimeout(t); }
+  },
+  tryImg() {
+    return new Promise((res, rej) => {
+      const img = new Image(); const t = setTimeout(() => { img.src = ""; rej(); }, 2500);
+      img.onload = () => { clearTimeout(t); res(["img", null]); };
+      img.onerror = () => { clearTimeout(t); rej(); };
+      img.src = this.base() + "/ping.bmp?t=" + Date.now();
+    });
+  },
+  async find() {
+    if (!this.host()) return null;
+    try { return await Promise.any([this.tryWs(), this.tryFetch(), this.tryImg()]); }
+    catch { return null; }
+  },
+  send(cmd) {
+    if (this.via === "ws" && this.ws?.readyState === 1) return this.ws.send(JSON.stringify(cmd));
+    const q = new URLSearchParams();
+    if ("colour" in cmd) q.set("colour", cmd.colour.slice(1));
+    if ("power" in cmd) q.set("power", cmd.power ? 1 : 0);
+    if ("brightness" in cmd) q.set("brightness", cmd.brightness);
+    if (this.via === "fetch") {
+      fetch(this.base() + "/set?" + q, { cache: "no-store", targetAddressSpace: "local" })
+        .then(r => r.json()).then(pcState).catch(lost);
+    } else {
+      const img = new Image(); img.onerror = lost;
+      img.src = this.base() + "/set.bmp?" + q + "&t=" + Date.now();
+    }
+  },
+  async poll() {   // keeps the page in step with changes made on the PC
+    if (this.via === "fetch") {
+      try { pcState(await (await fetch(this.base() + "/state", { cache: "no-store", targetAddressSpace: "local" })).json()); }
+      catch { lost(); }
+    } else if (this.via === "img") {
+      this.tryImg().catch(lost);
+    } else if (this.via === "ws" && this.ws?.readyState === 1) {
+      this.ws.send("{}");
+    }
+  },
+};
+
+// ---------------------------------------------------------------- route 2: straight to the strips (Bluetooth)
+const SERVICE = "00010203-0405-0607-0809-0a0b0c0d1910";
+const CONTROL = "00010203-0405-0607-0809-0a0b0c0d2b11";
+const PREFIXES = ["ihoment_", "Govee_", "GBK_", "Minger_", "H6", "H7", "GVH"];
+const ble = {
+  strips: [],   // {device, char, status}
+  queue: {}, flushing: false,
+
+  async add() {
+    const device = await navigator.bluetooth.requestDevice({
+      filters: PREFIXES.map(namePrefix => ({ namePrefix })), optionalServices: [SERVICE] });
+    if (this.strips.some(s => s.device.id === device.id)) return;
+    const s = { device, char: null, status: "Connecting…" };
+    this.strips.push(s); renderStrips();
+    device.addEventListener("gattserverdisconnected", () => { s.char = null; s.status = "Disconnected"; renderStrips(); });
+    await this.connect(s);
+  },
+  async connect(s) {
+    try {
+      s.status = "Connecting…"; renderStrips();
+      const server = await s.device.gatt.connect();
+      s.char = await (await server.getPrimaryService(SERVICE)).getCharacteristic(CONTROL);
+      s.status = "Connected"; renderStrips();
+      await this.sendTo(s, this.allPackets());
+    } catch (e) {
+      s.status = "Couldn't connect – is Aura on the PC or the Govee app holding it?"; renderStrips();
+    }
+  },
+  allPackets() {
+    const mode = MODES[store.get("mode", "Segmented (05 15 01)")];
+    const scale = store.get("scale", "0-100");
+    const out = [powerPacket(state.power)];
+    if (state.power) out.push(brightnessPacket(state.brightness, scale), ...colourPackets(...hexToRgb(state.colour), mode));
+    return out;
+  },
+  async sendTo(s, packets) {
+    for (const p of packets) {
+      if (!s.char) return;
+      try { await (s.char.writeValueWithoutResponse ? s.char.writeValueWithoutResponse(p) : s.char.writeValue(p)); }
+      catch { return; }
+      await new Promise(r => setTimeout(r, 50));
+    }
+  },
+  // latest wins: while dragging only the newest colour is sent
+  set(kind) {
+    this.queue[kind] = true;
+    if (this.flushing) return;
+    this.flushing = true;
+    (async () => {
+      const mode = MODES[store.get("mode", "Segmented (05 15 01)")];
+      const scale = store.get("scale", "0-100");
+      while (Object.keys(this.queue).length) {
+        const k = ["power", "brightness", "colour"].find(x => this.queue[x]);
+        delete this.queue[k];
+        const pk = k === "power" ? (state.power ? this.allPackets() : [powerPacket(false)])
+                 : k === "brightness" ? [brightnessPacket(state.brightness, scale)]
+                 : colourPackets(...hexToRgb(state.colour), mode);
+        await Promise.all(this.strips.map(s => this.sendTo(s, pk)));
+      }
+      this.flushing = false;
+    })();
+  },
+  disconnectAll() {
+    for (const s of this.strips) try { s.device.gatt.disconnect(); } catch {}
+    this.strips = [];
+  },
+};
+// Govee strips drop the link if they don't hear from us
+setInterval(() => { if (route === "ble" && !ble.flushing) ble.strips.forEach(s => ble.sendTo(s, [KEEP_ALIVE])); }, 2000);
+
+// ---------------------------------------------------------------- choosing the route
+let route = null;   // "pc" | "ble"
+let pcStrips = [];
+
+async function findRoute() {
+  setStatus("busy", "Looking for Aura on your PC…", pc.host() ? pc.host() : "No PC set – tap the gear to add it");
+  const hit = await pc.find();
+  if (hit) {
+    const [via, s] = hit;
+    pc.via = via; route = "pc";
+    ble.disconnectAll();   // let the PC have the strips
+    if (s) pcState(s);
+    else pc.send({ colour: state.colour, power: state.power, brightness: state.brightness });
+    setStatus("pc", "Using Aura on your PC", "Wi-Fi · " + pc.host());
+  } else {
+    pc.via = null; route = "ble";
+    setStatus("ble", "Using Bluetooth from this phone",
+      navigator.bluetooth ? (pc.host() ? "Aura isn't reachable on " + pc.host() : "Tap the gear to add your PC")
+                          : "This browser has no Bluetooth – open the page in Bluefy");
+  }
+  renderStrips();
+}
+function lost() { if (route === "pc") { pc.via = null; findRoute(); } }
+
+function pcState(s) {
+  if (!s || s.app !== "aura") return;
+  pcStrips = s.strips || [];
+  if (Date.now() > editingUntil) {
+    state.colour = s.colour; state.power = s.power; state.brightness = s.brightness;
+    paint();
+  }
+  renderStrips();
+}
+
+// re-check every 10 s, and whenever the page comes back to the front
+setInterval(() => { if (route === "pc") pc.poll(); else if (route === "ble" && !ble.strips.length) findRoute(); }, 10000);
+setInterval(() => { if (route === "pc" && pc.via !== "img") pc.poll(); }, 2000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) findRoute(); });
+
+// ---------------------------------------------------------------- changing things
+let editingUntil = 0;
+function change(kind, value) {
+  editingUntil = Date.now() + 1500;
+  state[kind] = value; store.set(kind, value); paint();
+  if (route === "pc") pc.send({ [kind]: value, ...(kind === "power" && value ? { colour: state.colour, brightness: state.brightness } : {}) });
+  else if (route === "ble") ble.set(kind);
+}
+let sendTimer = null, pendingColour = null;
+function changeColour(hex) {   // max ~12 updates a second while dragging
+  editingUntil = Date.now() + 1500;
+  state.colour = hex; paint(); pendingColour = hex;
+  if (sendTimer) return;
+  sendTimer = setTimeout(() => { sendTimer = null; if (pendingColour) { change("colour", pendingColour); pendingColour = null; } }, 80);
+}
+
+// ---------------------------------------------------------------- UI
+function setStatus(kind, title, text) {
+  $("#status").className = "status " + kind;
+  $("#statusTitle").textContent = title; $("#statusText").textContent = text;
+}
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+function renderStrips() {
+  const list = route === "pc" ? pcStrips.map(s => ({ name: s.name, status: s.status }))
+                              : ble.strips.map(s => ({ name: s.device.name || "Govee strip", status: s.status }));
+  $("#strips").innerHTML = list.length
+    ? list.map(s => `<div class="strip"><div>${esc(s.name)}</div><span>${esc(s.status)}</span></div>`).join("")
+    : `<div class="strip"><div style="color:var(--muted)">${route === "pc" ? "No strips added in Aura yet" : "No strips connected"}</div></div>`;
+  $("#connectBtn").classList.toggle("hidden", route !== "ble" || !navigator.bluetooth);
+  $("#connectBtn").textContent = ble.strips.length ? "Add another strip" : "Connect strips over Bluetooth";
+  $("#stripHint").textContent = route === "pc" ? "Aura on your PC is controlling these."
+    : route === "ble" ? "Close Aura on the PC and the Govee Home app first: a strip only talks to one device at a time." : "";
+}
+
+const wheel = $("#wheel"), wctx = wheel.getContext("2d");
+function drawWheel() {
+  const r = wheel.width / 2;
+  const g = wctx.createConicGradient(0, r, r);
+  for (let i = 0; i <= 6; i++) g.addColorStop(i / 6, `hsl(${i * 60},100%,50%)`);
+  wctx.fillStyle = g; wctx.beginPath(); wctx.arc(r, r, r, 0, Math.PI * 2); wctx.fill();
+  const w = wctx.createRadialGradient(r, r, 0, r, r, r);
+  w.addColorStop(0, "#fff"); w.addColorStop(1, "rgba(255,255,255,0)");
+  wctx.fillStyle = w; wctx.beginPath(); wctx.arc(r, r, r, 0, Math.PI * 2); wctx.fill();
+}
+function hsvToHex(h, s) {
+  const f = n => { const k = (n + h / 60) % 6; return 1 - s * Math.max(0, Math.min(k, 4 - k, 1)); };
+  return "#" + [f(5), f(3), f(1)].map(v => Math.round(v * 255).toString(16).padStart(2, "0")).join("");
+}
+function hexToHs(hex) {
+  const [r, g, b] = hexToRgb(hex).map(v => v / 255);
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+  let h = 0;
+  if (d) h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [(h * 60 + 360) % 360, max ? d / max : 0];
+}
+function placeThumb() {
+  const [h, s] = hexToHs(state.colour), size = $("#wheelWrap").clientWidth / 2, a = h * Math.PI / 180;
+  $("#thumb").style.left = size + Math.cos(a) * s * size + "px";
+  $("#thumb").style.top = size + Math.sin(a) * s * size + "px";
+}
+function pick(ev) {
+  const rect = wheel.getBoundingClientRect(), r = rect.width / 2;
+  const x = ev.clientX - rect.left - r, y = ev.clientY - rect.top - r;
+  const h = (Math.atan2(y, x) * 180 / Math.PI + 360) % 360, s = Math.min(1, Math.hypot(x, y) / r);
+  changeColour(hsvToHex(h, s));
+}
+wheel.addEventListener("pointerdown", e => { wheel.setPointerCapture(e.pointerId); pick(e); });
+wheel.addEventListener("pointermove", e => { if (wheel.hasPointerCapture(e.pointerId)) pick(e); });
+
+function paint() {
+  const [r, g, b] = hexToRgb(state.colour), root = document.documentElement.style;
+  root.setProperty("--c", state.colour); root.setProperty("--c-rgb", `${r}, ${g}, ${b}`);
+  root.setProperty("--glow", state.power ? 1 : 0);
+  $("#power").classList.toggle("on", state.power);
+  $("#bri").value = state.brightness; $("#briVal").textContent = state.brightness + "%";
+  document.querySelectorAll(".swatch").forEach(el => el.classList.toggle("on", el.dataset.hex === state.colour));
+  placeThumb();
+}
+
+$("#swatches").innerHTML = PRESETS.map(([n, h]) =>
+  `<button class="swatch" aria-label="${n}" data-hex="${h}" style="background:${h}"></button>`).join("");
+$("#swatches").addEventListener("click", e => { const h = e.target.dataset?.hex; if (h) change("colour", h); });
+$("#power").addEventListener("click", () => change("power", !state.power));
+$("#bri").addEventListener("input", e => { $("#briVal").textContent = e.target.value + "%"; change("brightness", +e.target.value); });
+$("#connectBtn").addEventListener("click", () => ble.add().catch(() => {}));
+
+$("#mode").innerHTML = Object.keys(MODES).map(m => `<option>${m}</option>`).join("");
+$("#settingsBtn").addEventListener("click", () => {
+  $("#pcHost").value = store.get("host", "");
+  $("#mode").value = store.get("mode", "Segmented (05 15 01)");
+  $("#scale").value = store.get("scale", "0-100");
+  $("#settings").showModal();
+});
+$("#saveSettings").addEventListener("click", () => {
+  store.set("host", $("#pcHost").value.trim());
+  store.set("mode", $("#mode").value); store.set("scale", $("#scale").value);
+  $("#settings").close();
+  if (route === "ble") ble.strips.forEach(s => ble.sendTo(s, ble.allPackets()));
+  findRoute();
+});
+window.addEventListener("resize", placeThumb);
+
+drawWheel(); paint(); findRoute();
+if (!store.get("host", "")) $("#settingsBtn").click();
+</script>
+</body>
+</html>
