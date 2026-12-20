@@ -481,9 +481,7 @@ function renderStrips() {
   $("#stripHint").textContent = route === "pc" ? "Aura on your PC is controlling these."
     : route === "ble" ? (navigator.bluetooth?.getDevices
         ? "Strips you've connected once reconnect by themselves. Add each strip once with the button (the browser asks the first time). A strip only talks to one device at a time, so close the Govee Home app."
-        : "This browser can't reconnect strips by itself, so pick each one with the button. A strip only talks to one device at a time, so close the Govee Home app.")
-      + (ble.remembered !== undefined ? ` (Strips this browser remembers: ${ble.remembered}.)` : "")
-    : "";
+        : "This browser can't reconnect strips by itself, so pick each one with the button. A strip only talks to one device at a time, so close the Govee Home app.")    : "";
 }
 
 const wheel = $("#wheel"), wctx = wheel.getContext("2d");
