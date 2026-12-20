@@ -348,8 +348,9 @@ async function findRoute() {
     pc.via = via; pc.origin = origin || null; route = "pc";
     ble.disconnectAll();   // let the PC have the strips
     if (s) pcState(s);
-    else pc.send({ colour: state.colour, power: state.power, brightness: state.brightness });
+    else if (!linkCmd) pc.send({ colour: state.colour, power: state.power, brightness: state.brightness });
     setStatus("pc", "Using Aura on your PC", "Wi-Fi · " + pc.host());
+    applyLinkCmd();
   } else {
     pc.via = null; route = "ble";
     setStatus("ble", "Using Bluetooth from this phone",
@@ -360,6 +361,24 @@ async function findRoute() {
   renderStrips();
 }
 function lost() { if (route === "pc") { pc.via = null; findRoute(); } }
+
+// A link can carry a command, e.g. ?host=192.168.1.141&colour=ff0080 or &power=0 / &power=1 / &brightness=50
+// (the Claude widget's buttons open the page like this). It is applied once, then removed from the address.
+const linkCmd = (() => {
+  const q = new URLSearchParams(location.search), cmd = {};
+  if (q.get("host")) store.set("host", q.get("host").trim());
+  if (/^[0-9a-f]{6}$/i.test(q.get("colour") || "")) cmd.colour = "#" + q.get("colour").toLowerCase();
+  if (q.has("power")) cmd.power = q.get("power") === "1";
+  const b = parseInt(q.get("brightness"), 10);
+  if (b >= 1 && b <= 100) cmd.brightness = b;
+  if (location.search) history.replaceState(null, "", location.pathname);
+  return Object.keys(cmd).length ? cmd : null;
+})();
+function applyLinkCmd() {
+  if (!linkCmd) return;
+  if (linkCmd.colour || linkCmd.brightness) linkCmd.power = linkCmd.power ?? true;
+  for (const k of ["power", "brightness", "colour"]) if (k in linkCmd) change(k, linkCmd[k]);
+}
 
 function pcState(s) {
   if (!s || s.app !== "aura") return;
