@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#09090d">
+<title>Opening Aura…</title>
+<!--
+  The widget's buttons open this page. It hands the Aura page (with the same command,
+  e.g. ?host=…&colour=ff0080) to the Bluefy browser, which has Bluetooth.
+  Already inside Bluefy? It goes straight to the Aura page.
+-->
+<style>
+  body { font: 17px -apple-system, system-ui, sans-serif; background: #09090d; color: #f2f2f7;
+         min-height: 100vh; margin: 0; display: grid; place-items: center; text-align: center; padding: 24px; box-sizing: border-box; }
+  a { display: inline-block; margin-top: 18px; padding: 14px 22px; border-radius: 14px; background: #ff0080;
+      color: #fff; text-decoration: none; font-weight: 600; }
+  p { color: #9a9aaa; }
+</style>
+</head>
+<body>
+<div>
+  <b>Opening Aura in Bluefy…</b>
+  <p>If nothing happens, tap the button.</p>
+  <a id="go" href="#">Open in Bluefy</a>
+</div>
+<script>
+const target = new URL("./", location.href).href + location.search;
+const bluefy = "bluefy://open?url=" + encodeURIComponent(target);
+document.getElementById("go").href = bluefy;
+if (navigator.bluetooth) location.replace(target);   // already in Bluefy (or another Bluetooth browser)
+else location.href = bluefy;
+</script>
+</body>
+</html>
