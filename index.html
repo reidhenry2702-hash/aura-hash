@@ -188,15 +188,20 @@ const hexToRgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
 // ---------------------------------------------------------------- route 1: Aura on the PC (Wi-Fi)
 // iPhone browsers often block an https page from reaching a plain-http PC,
 // so three ways are tried and the first that works is used.
+// Aura also listens securely on PORT + 1 (https / wss) once the phone trusts its certificate.
 const pc = {
   via: null,          // "ws" | "fetch" | "img" | null
   ws: null,
+  origin: null,       // http(s)://host:port that answered, for fetch / img
   host() { return store.get("host", "").trim().replace(/^https?:\/\//, "").replace(/\/.*$/, ""); },
-  base(scheme = "http") { return `${scheme}://${this.host()}:${PORT}`; },
+  base(scheme = "http") {
+    const port = scheme === "https" || scheme === "wss" ? PORT + 1 : PORT;
+    return `${scheme}://${this.host()}:${port}`;
+  },
 
-  tryWs() {
+  tryWs(scheme) {
     return new Promise((res, rej) => {
-      let ws; try { ws = new WebSocket(this.base("ws") + "/ws"); } catch (e) { return rej(e); }
+      let ws; try { ws = new WebSocket(this.base(scheme) + "/ws"); } catch (e) { return rej(e); }
       const t = setTimeout(() => { ws.close(); rej(); }, 2500);
       ws.onmessage = ev => {
         clearTimeout(t);
@@ -210,27 +215,30 @@ const pc = {
       ws.onerror = () => { clearTimeout(t); rej(); };
     });
   },
-  async tryFetch() {
+  async tryFetch(origin) {
     const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 2500);
     try {
-      const r = await fetch(this.base() + "/state", { signal: ctl.signal, cache: "no-store", targetAddressSpace: "local" });
+      const r = await fetch(origin + "/state", { signal: ctl.signal, cache: "no-store", targetAddressSpace: "local" });
       const s = await r.json();
       if (s.app !== "aura") throw 0;
-      return ["fetch", s];
+      return ["fetch", s, origin];
     } finally { clearTimeout(t); }
   },
-  tryImg() {
+  tryImg(origin = this.origin) {
     return new Promise((res, rej) => {
       const img = new Image(); const t = setTimeout(() => { img.src = ""; rej(); }, 2500);
-      img.onload = () => { clearTimeout(t); res(["img", null]); };
+      img.onload = () => { clearTimeout(t); res(["img", null, origin]); };
       img.onerror = () => { clearTimeout(t); rej(); };
-      img.src = this.base() + "/ping.bmp?t=" + Date.now();
+      img.src = origin + "/ping.bmp?t=" + Date.now();
     });
   },
   async find() {
     if (!this.host()) return null;
-    try { return await Promise.any([this.tryWs(), this.tryFetch(), this.tryImg()]); }
-    catch { return null; }
+    // Secure first: the https page can always use those once the certificate is trusted.
+    const secure = [this.tryWs("wss"), this.tryFetch(this.base("https"))];
+    const plain = [this.tryWs("ws"), this.tryFetch(this.base("http")), this.tryImg(this.base("http"))];
+    try { return await Promise.any(secure); } catch {}
+    try { return await Promise.any(plain); } catch { return null; }
   },
   send(cmd) {
     if (this.via === "ws" && this.ws?.readyState === 1) return this.ws.send(JSON.stringify(cmd));
@@ -239,16 +247,16 @@ const pc = {
     if ("power" in cmd) q.set("power", cmd.power ? 1 : 0);
     if ("brightness" in cmd) q.set("brightness", cmd.brightness);
     if (this.via === "fetch") {
-      fetch(this.base() + "/set?" + q, { cache: "no-store", targetAddressSpace: "local" })
+      fetch(this.origin + "/set?" + q, { cache: "no-store", targetAddressSpace: "local" })
         .then(r => r.json()).then(pcState).catch(lost);
     } else {
       const img = new Image(); img.onerror = lost;
-      img.src = this.base() + "/set.bmp?" + q + "&t=" + Date.now();
+      img.src = this.origin + "/set.bmp?" + q + "&t=" + Date.now();
     }
   },
   async poll() {   // keeps the page in step with changes made on the PC
     if (this.via === "fetch") {
-      try { pcState(await (await fetch(this.base() + "/state", { cache: "no-store", targetAddressSpace: "local" })).json()); }
+      try { pcState(await (await fetch(this.origin + "/state", { cache: "no-store", targetAddressSpace: "local" })).json()); }
       catch { lost(); }
     } else if (this.via === "img") {
       this.tryImg().catch(lost);
@@ -336,8 +344,8 @@ async function findRoute() {
   setStatus("busy", "Looking for Aura on your PC…", pc.host() ? pc.host() : "No PC set – tap the gear to add it");
   const hit = await pc.find();
   if (hit) {
-    const [via, s] = hit;
-    pc.via = via; route = "pc";
+    const [via, s, origin] = hit;
+    pc.via = via; pc.origin = origin || null; route = "pc";
     ble.disconnectAll();   // let the PC have the strips
     if (s) pcState(s);
     else pc.send({ colour: state.colour, power: state.power, brightness: state.brightness });
@@ -345,7 +353,8 @@ async function findRoute() {
   } else {
     pc.via = null; route = "ble";
     setStatus("ble", "Using Bluetooth from this phone",
-      navigator.bluetooth ? (pc.host() ? "Aura isn't reachable on " + pc.host() : "Tap the gear to add your PC")
+      navigator.bluetooth ? (pc.host() ? `Aura isn't reachable on ${pc.host()}. First time? Open http://${pc.host()}:${PORT} in Safari for the one-time setup.`
+                                       : "Tap the gear to add your PC")
                           : "This browser has no Bluetooth – open the page in Bluefy");
   }
   renderStrips();
