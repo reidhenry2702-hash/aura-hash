@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bluefy link test</title>
+<style>
+  body { font: 17px -apple-system, system-ui, sans-serif; background: #0b0b10; color: #f2f2f7; padding: 24px; }
+  a { display: block; margin: 14px 0; padding: 16px; border-radius: 14px; background: #ff0080; color: #fff;
+      text-decoration: none; font-weight: 600; text-align: center; }
+  p { color: #9a9aaa; }
+</style>
+</head>
+<body>
+<h2>Which one opens Aura in Bluefy?</h2>
+<p>Open this page in Safari. Tap each button. Tell Claude the number of the one that opens the Aura page inside Bluefy.</p>
+<div id="links"></div>
+<script>
+const page = "https://reidhenry2702-hash.github.io/aura-hash/";
+const bare = page.replace(/^https:\/\//, "");
+const tries = [
+  "bluefy://open?url=" + encodeURIComponent(page),
+  "bluefy://" + bare,
+  "bluefy://" + page,
+  "bluefys://" + bare,
+  "bluefy://?url=" + encodeURIComponent(page),
+];
+document.getElementById("links").innerHTML = tries.map((u, i) => `<a href="${u}">${i + 1}</a>`).join("");
+</script>
+</body>
+</html>
