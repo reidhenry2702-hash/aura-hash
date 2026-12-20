@@ -295,18 +295,33 @@ const ble = {
   async autoConnect() {
     if (!navigator.bluetooth?.getDevices) return false;
     let devices;
-    try { devices = await navigator.bluetooth.getDevices(); } catch { return false; }
+    try { devices = await navigator.bluetooth.getDevices(); } catch { this.remembered = "error"; renderStrips(); return false; }
     const mine = devices.filter(d => !d.name || PREFIXES.some(p => d.name.startsWith(p)));
+    this.remembered = mine.length; renderStrips();
     if (route !== "ble") return false;
     await Promise.all(mine.map(d => this.track(d)));
     // retry any that didn't answer (out of range, or the PC/app was still holding them)
     this.strips.filter(s => !s.char).forEach(s => this.connect(s));
     return mine.length > 0;
   },
+  // A remembered strip often can't be connected until the browser has heard it advertise again.
+  async heard(device, ms = 6000) {
+    if (!device.watchAdvertisements) return;
+    const ctl = new AbortController();
+    try {
+      await new Promise(res => {
+        const t = setTimeout(res, ms);
+        device.addEventListener("advertisementreceived", () => { clearTimeout(t); res(); }, { once: true });
+        device.watchAdvertisements({ signal: ctl.signal }).catch(() => { clearTimeout(t); res(); });
+      });
+    } finally { ctl.abort(); }
+  },
   async connect(s) {
     if (s.connecting || s.char || route !== "ble") return;
     s.connecting = true;
     try {
+      s.status = "Looking for strip…"; renderStrips();
+      if (!s.device.gatt.connected) await this.heard(s.device);
       s.status = "Connecting…"; renderStrips();
       const server = await Promise.race([s.device.gatt.connect(),
         new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 10000))]);
@@ -358,6 +373,10 @@ const ble = {
     for (const s of old) try { s.device.gatt.disconnect(); } catch {}
   },
 };
+// Let go of the strips when the page is closed or refreshed, so the next page can connect straight away
+window.addEventListener("pagehide", () => {
+  for (const s of ble.strips) try { s.device.gatt.disconnect(); } catch {}
+});
 // Govee strips drop the link if they don't hear from us
 setInterval(() => { if (route === "ble" && !ble.flushing) ble.strips.forEach(s => ble.sendTo(s, [KEEP_ALIVE])); }, 2000);
 
@@ -463,6 +482,7 @@ function renderStrips() {
     : route === "ble" ? (navigator.bluetooth?.getDevices
         ? "Strips you've connected once reconnect by themselves. Add each strip once with the button (the browser asks the first time). A strip only talks to one device at a time, so close the Govee Home app."
         : "This browser can't reconnect strips by itself, so pick each one with the button. A strip only talks to one device at a time, so close the Govee Home app.")
+      + (ble.remembered !== undefined ? ` (Strips this browser remembers: ${ble.remembered}.)` : "")
     : "";
 }
 
